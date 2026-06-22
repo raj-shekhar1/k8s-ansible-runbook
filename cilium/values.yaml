@@ -1,0 +1,34 @@
+# Full eBPF replacement of kube-proxy. kube-proxy's DaemonSet/ConfigMap are
+# removed before this install, and its iptables rules are cleaned up on each
+# node (see playbooks/03a-remove-kube-proxy.yml). Since kube-proxy is gone,
+# Cilium can't reach the apiserver via the "kubernetes" Service the way it
+# normally would at boot, so k8sServiceHost/k8sServicePort point it directly
+# at the control-plane-endpoint instead.
+kubeProxyReplacement: true
+k8sServiceHost: "95.217.203.113"
+k8sServicePort: "6443"
+
+# VXLAN overlay: works regardless of the underlying network's routing -
+# necessary here since the 5 hosts have no shared L2/private network between
+# them (each is its own routed /32 with a distinct gateway).
+routingMode: tunnel
+tunnelProtocol: vxlan
+
+# Use the pod CIDR kubeadm already allocated per-node (via --pod-network-cidr
+# at kubeadm init), instead of having Cilium manage a second, separate pool.
+ipam:
+  mode: kubernetes
+
+# Inter-node pod traffic (VXLAN) crosses the public internet between these
+# hosts - there's no private network isolating it the way a VPC would.
+# WireGuard transparent encryption closes that gap.
+encryption:
+  enabled: true
+  type: wireguard
+
+hubble:
+  enabled: true
+  relay:
+    enabled: true
+  ui:
+    enabled: true

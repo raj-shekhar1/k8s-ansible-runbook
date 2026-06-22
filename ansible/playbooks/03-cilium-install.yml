@@ -1,0 +1,49 @@
+---
+- name: Install Cilium via Helm on cp-1
+  hosts: cp-1
+  become: true
+  vars:
+    cilium_version: "1.16.5"
+  tasks:
+    - name: Check if Helm is already installed
+      command: helm version --short
+      register: helm_check
+      changed_when: false
+      failed_when: false
+
+    - name: Download Helm install script
+      get_url:
+        url: https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3
+        dest: /tmp/get-helm-3.sh
+        mode: "0755"
+      when: helm_check.rc != 0
+
+    - name: Install Helm
+      command: /tmp/get-helm-3.sh
+      when: helm_check.rc != 0
+
+    - name: Add Cilium Helm repo
+      kubernetes.core.helm_repository:
+        name: cilium
+        repo_url: https://helm.cilium.io
+        binary_path: /usr/local/bin/helm
+      environment:
+        KUBECONFIG: /root/.kube/config
+
+    - name: Copy Cilium values.yaml to cp-1
+      copy:
+        src: ../../cilium/values.yaml
+        dest: /root/cilium-values.yaml
+        mode: "0644"
+
+    - name: Install/upgrade Cilium via Helm
+      kubernetes.core.helm:
+        name: cilium
+        chart_ref: cilium/cilium
+        chart_version: "{{ cilium_version }}"
+        release_namespace: kube-system
+        values_files:
+          - /root/cilium-values.yaml
+        binary_path: /usr/local/bin/helm
+      environment:
+        KUBECONFIG: /root/.kube/config

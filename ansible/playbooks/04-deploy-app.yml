@@ -1,0 +1,28 @@
+---
+- name: Deploy demo app, clients, and network policies
+  hosts: cp-1
+  become: true
+  environment:
+    KUBECONFIG: /root/.kube/config
+  tasks:
+    - name: Copy k8s manifests to cp-1
+      copy:
+        src: ../../k8s/
+        dest: /root/k8s/
+        mode: "0644"
+
+    - name: Apply namespace
+      command: kubectl apply -f /root/k8s/00-namespace.yaml
+      changed_when: true
+
+    - name: Apply nginx deployment + service
+      command: kubectl apply -f /root/k8s/01-nginx.yaml
+      changed_when: true
+
+    - name: Apply client pods
+      command: kubectl apply -f /root/k8s/02-clients.yaml
+      changed_when: true
+
+    - name: Apply nginx-public deployment + service (NodePort demo)
+      command: kubectl apply -f /root/k8s/05-nginx-nodeport-demo.yaml
+      changed_when: true

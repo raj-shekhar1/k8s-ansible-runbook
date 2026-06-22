@@ -1,0 +1,22 @@
+# Policy 1: plain Kubernetes NetworkPolicy (L3/L4).
+# Default-deny all ingress to nginx, then allow only from pods labeled
+# role=client, on port 80. Demonstrates basic identity-based ingress control.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nginx-allow-from-client
+  namespace: demo
+spec:
+  podSelector:
+    matchLabels:
+      app: nginx
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              role: client
+      ports:
+        - protocol: TCP
+          port: 80

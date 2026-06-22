@@ -1,0 +1,76 @@
+---
+# Per-host firewall (ufw), since these are bare hosts with no VPC/SDN-level
+# isolation the way GCP/AWS would provide. Cluster-internal ports are
+# restricted to the other nodes' specific IPs rather than opened broadly;
+# only SSH and the NodePort range are open to the world.
+- name: Configure per-host firewall
+  hosts: k8s_cluster
+  become: true
+  vars:
+    cluster_ports:
+      - { port: "6443", proto: "tcp" } # kube-apiserver
+      - { port: "2379:2380", proto: "tcp" } # etcd
+      - { port: "10250", proto: "tcp" } # kubelet API
+      - { port: "10257", proto: "tcp" } # kube-controller-manager
+      - { port: "10259", proto: "tcp" } # kube-scheduler
+      - { port: "8472", proto: "udp" } # Cilium VXLAN
+      - { port: "4240", proto: "tcp" } # Cilium health checks
+      - { port: "4244", proto: "tcp" } # Hubble (agent)
+      - { port: "4245", proto: "tcp" } # Hubble relay
+      - { port: "51871", proto: "udp" } # Cilium WireGuard encryption
+  tasks:
+    - name: Install ufw
+      apt:
+        name: ufw
+        state: present
+        update_cache: true
+
+    - name: Set default deny incoming
+      community.general.ufw:
+        direction: incoming
+        policy: deny
+
+    - name: Set default allow outgoing
+      community.general.ufw:
+        direction: outgoing
+        policy: allow
+
+    - name: Allow SSH from anywhere
+      community.general.ufw:
+        rule: allow
+        port: "22"
+        proto: tcp
+
+    - name: Allow NodePort range from anywhere
+      community.general.ufw:
+        rule: allow
+        port: "30000:32767"
+        proto: tcp
+
+    - name: Allow cluster-internal ports from each peer node's IP only
+      community.general.ufw:
+        rule: allow
+        from_ip: "{{ item[0] }}"
+        port: "{{ item[1].port }}"
+        proto: "{{ item[1].proto }}"
+      loop: "{{ (groups['k8s_cluster'] | difference([inventory_hostname]) | map('extract', hostvars, 'ansible_host') | list) | product(cluster_ports) | list }}"
+      loop_control:
+        label: "{{ item[0] }} -> {{ item[1].port }}/{{ item[1].proto }}"
+
+    - name: Allow pod-CIDR-sourced traffic to Hubble's per-node agent port
+      # hubble-relay is a regular (non-hostNetwork) pod connecting out to
+      # another node's Hubble agent port, which IS hostNetwork. Cilium's
+      # "host-reachable services" datapath for this specific pattern
+      # preserves the original pod IP as source rather than masquerading it
+      # to the node's public IP - confirmed via [UFW BLOCK] kernel log
+      # entries showing SRC=<pod IP> DPT=4244 being dropped. The peer-node-IP
+      # rule above doesn't cover this; pod CIDR needs its own allow.
+      community.general.ufw:
+        rule: allow
+        from_ip: "{{ pod_subnet }}"
+        port: "4244"
+        proto: tcp
+
+    - name: Enable ufw
+      community.general.ufw:
+        state: enabled

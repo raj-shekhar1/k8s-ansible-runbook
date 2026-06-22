@@ -1,0 +1,29 @@
+# Two client pods to demonstrate the network policies:
+# - "client-allowed" has the label the policies permit
+# - "client-blocked" is identical except for that label, to prove the policy
+#   is actually doing something rather than everything just happening to work
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client-allowed
+  namespace: demo
+  labels:
+    role: client
+spec:
+  containers:
+    - name: curl
+      image: curlimages/curl:8.10.1
+      command: ["sleep", "infinity"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client-blocked
+  namespace: demo
+  labels:
+    role: untrusted
+spec:
+  containers:
+    - name: curl
+      image: curlimages/curl:8.10.1
+      command: ["sleep", "infinity"]

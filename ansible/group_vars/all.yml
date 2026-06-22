@@ -1,0 +1,5 @@
+kubernetes_minor_version: "1.31"
+kubernetes_pkg_version: "1.31.*"
+pod_subnet: "10.244.0.0/16"
+service_subnet: "10.96.0.0/12"
+control_plane_endpoint: "95.217.203.113:6443" # cp-1, static IP

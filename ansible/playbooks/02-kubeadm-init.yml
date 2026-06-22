@@ -1,0 +1,91 @@
+---
+# 3 control-plane + 2 workers. --node-name is mandatory here (not just
+# nice-to-have): all 5 hosts were provisioned from the same base image and
+# share the same default OS hostname, so without an explicit override
+# kubeadm would try to register multiple nodes under the same identical name.
+- name: Initialize the first control-plane node
+  hosts: cp-1
+  become: true
+  tasks:
+    - name: Run kubeadm init (idempotent - skips if already initialized)
+      command: >
+        kubeadm init
+        --control-plane-endpoint={{ control_plane_endpoint }}
+        --upload-certs
+        --pod-network-cidr={{ pod_subnet }}
+        --apiserver-advertise-address={{ ansible_host }}
+        --node-name {{ inventory_hostname }}
+      args:
+        creates: /etc/kubernetes/admin.conf
+
+    - name: Ensure root .kube directory exists
+      file:
+        path: /root/.kube
+        state: directory
+        mode: "0700"
+
+    - name: Copy admin.conf for kubectl access
+      copy:
+        src: /etc/kubernetes/admin.conf
+        dest: /root/.kube/config
+        remote_src: true
+        mode: "0600"
+
+    - name: Generate fresh worker join command
+      command: kubeadm token create --print-join-command
+      register: worker_join_cmd
+      changed_when: false
+
+    - name: Generate fresh certificate key for control-plane join
+      command: kubeadm init phase upload-certs --upload-certs
+      register: upload_certs_out
+      changed_when: false
+
+    - name: Extract certificate key from upload-certs output
+      set_fact:
+        cert_key: "{{ upload_certs_out.stdout_lines[-1] }}"
+
+    - name: Build control-plane join command
+      set_fact:
+        control_plane_join_cmd: "{{ worker_join_cmd.stdout }} --control-plane --certificate-key {{ cert_key }}"
+
+    - name: Share join commands with other plays in this run
+      set_fact:
+        shared_worker_join_cmd: "{{ worker_join_cmd.stdout }}"
+        shared_cp_join_cmd: "{{ control_plane_join_cmd }}"
+      delegate_to: localhost
+      delegate_facts: true
+
+- name: Join additional control-plane nodes
+  hosts: control_plane:!cp-1
+  become: true
+  tasks:
+    - name: Run kubeadm join as control-plane (idempotent - skips if already joined)
+      command: >
+        {{ hostvars['localhost']['shared_cp_join_cmd'] }}
+        --apiserver-advertise-address={{ ansible_host }}
+        --node-name {{ inventory_hostname }}
+      args:
+        creates: /etc/kubernetes/kubelet.conf
+
+    - name: Ensure root .kube directory exists
+      file:
+        path: /root/.kube
+        state: directory
+        mode: "0700"
+
+    - name: Copy admin.conf for kubectl access
+      copy:
+        src: /etc/kubernetes/admin.conf
+        dest: /root/.kube/config
+        remote_src: true
+        mode: "0600"
+
+- name: Join worker nodes
+  hosts: workers
+  become: true
+  tasks:
+    - name: Run kubeadm join as worker (idempotent - skips if already joined)
+      command: "{{ hostvars['localhost']['shared_worker_join_cmd'] }} --node-name {{ inventory_hostname }}"
+      args:
+        creates: /etc/kubernetes/kubelet.conf

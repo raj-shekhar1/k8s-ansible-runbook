@@ -1,0 +1,26 @@
+# Policy 2: CiliumNetworkPolicy with an L7 (HTTP-aware) rule.
+# This is Cilium-specific - a plain Kubernetes NetworkPolicy can only see
+# L3/L4 (IPs/ports), not HTTP methods/paths. Here, client pods are only
+# allowed to GET "/" on nginx; any other method (POST, DELETE, etc.) is
+# denied even though the L3/L4 connection itself is permitted.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: nginx-allow-http-get-root
+  namespace: demo
+spec:
+  endpointSelector:
+    matchLabels:
+      app: nginx
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            role: client
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
+          rules:
+            http:
+              - method: "GET"
+                path: "/"

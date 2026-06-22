@@ -1,0 +1,17 @@
+# Local agent/editor state
+.claude/
+
+# Working notes used while solving the assignment, not final deliverables
+plan.md
+temp.md
+
+# Local or generated credential material. Do not commit SSH keys.
+keys/
+
+# Ansible local artifacts
+*.retry
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.pdf

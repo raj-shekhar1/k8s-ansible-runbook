@@ -1,0 +1,78 @@
+# Separate nginx deployment dedicated to the NodePort external-exposure demo.
+# Uses app: nginx-public (not app: nginx) so it's untouched by the
+# nginx-allow-from-client / nginx-allow-http-get-root policies, which both
+# select app: nginx. Keeps the NodePort proof reproducible at any time
+# without needing to remove the policy-protected nginx's own policies.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-public
+  namespace: demo
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
+  selector:
+    matchLabels:
+      app: nginx-public
+  template:
+    metadata:
+      labels:
+        app: nginx-public
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: nginx-public
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: nginx
+          image: nginx:1.27
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              cat <<EOF > /usr/share/nginx/html/index.html
+              <html>
+              <head><title>NodePort External Exposure Demo</title></head>
+              <body style="font-family: sans-serif; margin: 4em;">
+                <h1>NodePort External Exposure Demo</h1>
+                <p>Served by pod <b>$POD_NAME</b> on node <b>$NODE_NAME</b> ($POD_IP)</p>
+                <p>Reachable on any of the 5 nodes' public IPs at port 30081 - no cloud load balancer involved.</p>
+              </body>
+              </html>
+              EOF
+              exec nginx -g 'daemon off;'
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-public
+  namespace: demo
+spec:
+  selector:
+    app: nginx-public
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30081
+  type: NodePort

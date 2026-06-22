@@ -1,0 +1,94 @@
+---
+- name: Verify kubeadm prerequisites on all nodes
+  hosts: k8s_cluster
+  become: true
+  tasks:
+    - name: Check swap is off
+      command: swapon --show
+      register: swap_check
+      changed_when: false
+      failed_when: swap_check.stdout != ""
+
+    - name: Check overlay and br_netfilter modules are loaded
+      command: lsmod
+      register: lsmod_out
+      changed_when: false
+
+    - name: Assert overlay module loaded
+      assert:
+        that: "'overlay' in lsmod_out.stdout"
+        fail_msg: "overlay module not loaded"
+
+    - name: Assert br_netfilter module loaded
+      assert:
+        that: "'br_netfilter' in lsmod_out.stdout"
+        fail_msg: "br_netfilter module not loaded"
+
+    - name: Check bridge/forwarding sysctls
+      command: "sysctl -n {{ item }}"
+      register: sysctl_check
+      changed_when: false
+      loop:
+        - net.bridge.bridge-nf-call-iptables
+        - net.bridge.bridge-nf-call-ip6tables
+        - net.ipv4.ip_forward
+
+    - name: Assert sysctls are all 1
+      assert:
+        that: "item.stdout == '1'"
+        fail_msg: "{{ item.item }} is not set to 1 (got {{ item.stdout }})"
+      loop: "{{ sysctl_check.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Check containerd is active
+      command: systemctl is-active containerd
+      register: containerd_active
+      changed_when: false
+      failed_when: containerd_active.stdout != "active"
+
+    - name: Check containerd SystemdCgroup is enabled
+      command: grep -q "SystemdCgroup = true" /etc/containerd/config.toml
+      changed_when: false
+
+    - name: Check kubeadm/kubelet/kubectl versions installed
+      command: "{{ item.cmd }}"
+      register: pkg_versions
+      changed_when: false
+      loop:
+        - { name: kubeadm, cmd: "kubeadm version" }
+        - { name: kubelet, cmd: "kubelet --version" }
+        - { name: kubectl, cmd: "kubectl version --client" }
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Show installed versions
+      debug:
+        msg: "{{ item.item.name }}: {{ item.stdout }}"
+      loop: "{{ pkg_versions.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Check kubelet/kubeadm/kubectl are held at fixed version
+      command: apt-mark showhold
+      register: held_pkgs
+      changed_when: false
+
+    - name: Assert all three packages are held
+      assert:
+        that: "item in held_pkgs.stdout_lines"
+        fail_msg: "{{ item }} is not held — version could drift on apt upgrade"
+      loop:
+        - kubelet
+        - kubeadm
+        - kubectl
+
+    - name: Check kubelet is enabled at boot
+      command: systemctl is-enabled kubelet
+      register: kubelet_enabled
+      changed_when: false
+      failed_when: kubelet_enabled.stdout != "enabled"
+
+    - name: All checks passed
+      debug:
+        msg: "Prerequisites verified OK on {{ inventory_hostname }}"

@@ -1,0 +1,22 @@
+---
+- name: Remove kube-proxy before installing Cilium in full eBPF replacement mode
+  hosts: cp-1
+  become: true
+  environment:
+    KUBECONFIG: /root/.kube/config
+  tasks:
+    - name: Delete kube-proxy DaemonSet
+      command: kubectl -n kube-system delete daemonset kube-proxy --ignore-not-found
+      changed_when: true
+
+    - name: Delete kube-proxy ConfigMap
+      command: kubectl -n kube-system delete configmap kube-proxy --ignore-not-found
+      changed_when: true
+
+- name: Clean up kube-proxy iptables rules on every node
+  hosts: k8s_cluster
+  become: true
+  tasks:
+    - name: Remove KUBE-* iptables rules left by kube-proxy
+      shell: iptables-save | grep -v KUBE | iptables-restore
+      changed_when: true
